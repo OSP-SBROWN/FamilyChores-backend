@@ -1,0 +1,205 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  username     String   @unique @db.VarChar(50)
+  email        String   @unique @db.VarChar(255)
+  passwordHash String   @map("password_hash") @db.VarChar(255)
+  role         String   @default("member") @db.VarChar(20)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+  
+  // Relations
+  createdPeople Person[]
+  
+  @@map("users")
+}
+
+model Person {
+  id                String   @id @default(uuid()) @db.Uuid
+  name              String   @db.VarChar(100)
+  dateOfBirth       DateTime? @map("date_of_birth") @db.Date
+  colorCode         String   @map("color_code") @db.VarChar(7)
+  workloadWeighting Decimal  @default(1.00) @map("workload_weighting") @db.Decimal(3, 2)
+  photoUrl          String?  @map("photo_url") @db.VarChar(255)
+  createdBy         String?  @map("created_by") @db.Uuid
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+  
+  // Relations
+  creator               User?                     @relation(fields: [createdBy], references: [id])
+  availability          PersonAvailability[]
+  calendarDefaults      PersonCalendarDefault[]
+  calendarOverrides     CalendarOverride[]
+  choreAbilities        ChorePersonAbility[]
+  assignments           ChoreAssignment[]         @relation("AssignedTo")
+  helpingAssignments    ChoreAssignment[]         @relation("Helper")
+  workloadHistory       WorkloadHistory[]
+  
+  @@map("people")
+}
+
+model Timezone {
+  id           String   @id @default(uuid()) @db.Uuid
+  name         String   @db.VarChar(100)
+  displayOrder Int      @map("display_order")
+  description  String?
+  createdAt    DateTime @default(now()) @map("created_at")
+  
+  // Relations
+  availability     PersonAvailability[]
+  choreTimezones   ChoreTimezone[]
+  assignments      ChoreAssignment[]
+  
+  @@map("timezones")
+}
+
+model DayType {
+  id          String @id @default(uuid()) @db.Uuid
+  name        String @db.VarChar(50) // 'working_day', 'school_day', 'weekend_day', 'away_from_home'
+  displayName String @map("display_name") @db.VarChar(100)
+  
+  // Relations
+  availability       PersonAvailability[]
+  calendarDefaults   PersonCalendarDefault[]
+  calendarOverrides  CalendarOverride[]
+  
+  @@map("day_types")
+}
+
+model PersonAvailability {
+  id          String  @id @default(uuid()) @db.Uuid
+  personId    String  @map("person_id") @db.Uuid
+  dayTypeId   String  @map("day_type_id") @db.Uuid
+  timezoneId  String  @map("timezone_id") @db.Uuid
+  isAvailable Boolean @default(true) @map("is_available")
+  
+  // Relations
+  person   Person  @relation(fields: [personId], references: [id], onDelete: Cascade)
+  dayType  DayType @relation(fields: [dayTypeId], references: [id])
+  timezone Timezone @relation(fields: [timezoneId], references: [id])
+  
+  @@unique([personId, dayTypeId, timezoneId])
+  @@map("people_availability")
+}
+
+model PersonCalendarDefault {
+  id        String @id @default(uuid()) @db.Uuid
+  personId  String @map("person_id") @db.Uuid
+  dayOfWeek Int    @map("day_of_week") // 0=Sunday, 6=Saturday
+  dayTypeId String @map("day_type_id") @db.Uuid
+  
+  // Relations
+  person  Person  @relation(fields: [personId], references: [id], onDelete: Cascade)
+  dayType DayType @relation(fields: [dayTypeId], references: [id])
+  
+  @@unique([personId, dayOfWeek])
+  @@map("people_calendar_defaults")
+}
+
+model CalendarOverride {
+  id        String   @id @default(uuid()) @db.Uuid
+  personId  String   @map("person_id") @db.Uuid
+  date      DateTime @db.Date
+  dayTypeId String   @map("day_type_id") @db.Uuid
+  
+  // Relations
+  person  Person  @relation(fields: [personId], references: [id], onDelete: Cascade)
+  dayType DayType @relation(fields: [dayTypeId], references: [id])
+  
+  @@unique([personId, date])
+  @@map("calendar_overrides")
+}
+
+model Chore {
+  id               String   @id @default(uuid()) @db.Uuid
+  name             String   @db.VarChar(200)
+  description      String?
+  frequency        String   @db.VarChar(50) // 'daily', 'multiple_daily', 'weekdays_only', 'weekend', 'weekly', 'monthly', 'quarterly', 'twice_yearly', 'annually', 'ad_hoc'
+  estimatedMinutes Int?     @map("estimated_minutes")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+  
+  // Relations
+  timezones       ChoreTimezone[]
+  personAbilities ChorePersonAbility[]
+  assignments     ChoreAssignment[]
+  workloadHistory WorkloadHistory[]
+  
+  @@map("chores")
+}
+
+model ChoreTimezone {
+  id         String  @id @default(uuid()) @db.Uuid
+  choreId    String  @map("chore_id") @db.Uuid
+  timezoneId String  @map("timezone_id") @db.Uuid
+  isRequired Boolean @default(false) @map("is_required")
+  
+  // Relations
+  chore    Chore    @relation(fields: [choreId], references: [id], onDelete: Cascade)
+  timezone Timezone @relation(fields: [timezoneId], references: [id])
+  
+  @@unique([choreId, timezoneId])
+  @@map("chore_timezones")
+}
+
+model ChorePersonAbility {
+  id           String @id @default(uuid()) @db.Uuid
+  choreId      String @map("chore_id") @db.Uuid
+  personId     String @map("person_id") @db.Uuid
+  abilityLevel String @map("ability_level") @db.VarChar(20) // 'alone', 'with_help', 'cannot_do'
+  
+  // Relations
+  chore  Chore  @relation(fields: [choreId], references: [id], onDelete: Cascade)
+  person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+  
+  @@unique([choreId, personId])
+  @@map("chore_person_abilities")
+}
+
+model ChoreAssignment {
+  id            String    @id @default(uuid()) @db.Uuid
+  choreId       String    @map("chore_id") @db.Uuid
+  assignedToId  String    @map("assigned_to") @db.Uuid
+  helperId      String?   @map("helper_id") @db.Uuid
+  scheduledDate DateTime  @map("scheduled_date") @db.Date
+  timezoneId    String    @map("timezone_id") @db.Uuid
+  status        String    @default("pending") @db.VarChar(20) // 'pending', 'completed', 'skipped', 'deferred'
+  completedAt   DateTime? @map("completed_at")
+  notes         String?
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+  
+  // Relations
+  chore      Chore    @relation(fields: [choreId], references: [id])
+  assignedTo Person   @relation("AssignedTo", fields: [assignedToId], references: [id])
+  helper     Person?  @relation("Helper", fields: [helperId], references: [id])
+  timezone   Timezone @relation(fields: [timezoneId], references: [id])
+  
+  @@map("chore_assignments")
+}
+
+model WorkloadHistory {
+  id           String   @id @default(uuid()) @db.Uuid
+  personId     String   @map("person_id") @db.Uuid
+  choreId      String   @map("chore_id") @db.Uuid
+  date         DateTime @db.Date
+  pointsEarned Decimal  @map("points_earned") @db.Decimal(5, 2)
+  createdAt    DateTime @default(now()) @map("created_at")
+  
+  // Relations
+  person Person @relation(fields: [personId], references: [id])
+  chore  Chore  @relation(fields: [choreId], references: [id])
+  
+  @@map("workload_history")
+}
